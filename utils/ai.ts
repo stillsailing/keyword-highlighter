@@ -67,19 +67,6 @@ function parseDomains(text: string): string[] {
   return ['通用'];
 }
 
-/** 把文本翻译成目标语言（targetLang 为语言显示名，如「中文」「English」）。 */
-export async function translateText(text: string, targetLang: string, cfg: AiConfig): Promise<string> {
-  return chat(cfg, [
-    {
-      role: 'system',
-      content:
-        `你是翻译助手。请把用户提供的文本翻译成「${targetLang}」，只输出译文本身，` +
-        '不要解释、不要附加说明、不要复述原文；保留代码、专有名词与基本格式。',
-    },
-    { role: 'user', content: text },
-  ]);
-}
-
 /** 解释一个术语；给定 domain 时在该领域语境下解释。 */
 export async function explainTerm(term: string, cfg: AiConfig, domain?: string): Promise<string> {
   const system = domain

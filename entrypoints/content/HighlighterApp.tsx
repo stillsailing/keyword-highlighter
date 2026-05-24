@@ -10,7 +10,6 @@ const MARGIN = 12;
 
 const INITIAL: TooltipState = {
   open: false,
-  mode: 'explain',
   keyword: null,
   activeTag: null,
   x: 0,
@@ -26,13 +25,16 @@ export function HighlighterApp({
   onRequestDomain,
 }: {
   onAddKeyword: (keyword: Keyword) => Promise<Keyword>;
-  onRequestDomain: (term: string, domain: string, force: boolean, mode: 'explain' | 'translate') => void;
+  onRequestDomain: (term: string, domain: string, force: boolean) => void;
 }) {
   const [state, setState] = useState<TooltipState>(INITIAL);
   const [saving, setSaving] = useState(false);
   const [dragging, setDragging] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // 滚动位移：浮窗保持 fixed，用 transform 跟随页面滚动（不参与 left/top 过渡）。
+  const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
+  const scrollBase = useRef({ x: 0, y: 0 });
   // 首次定位不做过渡（避免从角落滑入）；之后切换词条时才启用位移动画。
   const canTransition = useRef(false);
 
@@ -41,7 +43,7 @@ export function HighlighterApp({
     return () => sub.unsubscribe();
   }, []);
 
-  // 浮窗以 fixed 定位、不跟随滚动，因此滚动时直接关闭；点击外部或按 Esc 同样关闭。
+  // 点击外部或按 Esc 关闭；滚动时浮窗跟随页面一起移动。
   useEffect(() => {
     if (!state.open) {
       canTransition.current = false;
@@ -56,8 +58,13 @@ export function HighlighterApp({
       if (!insideTooltip && !onHighlight) tooltip.hide();
     };
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && tooltip.hide();
-    // 用捕获阶段监听，才能捕捉到任意嵌套滚动容器的滚动（scroll 事件不冒泡）。
-    const onScroll = () => tooltip.hide();
+    // 锚点是点击时的视口坐标；页面滚动后，按滚动量反向平移使浮窗贴住原文。
+    const onScroll = () => {
+      setScrollOffset({
+        x: -(window.scrollX - scrollBase.current.x),
+        y: -(window.scrollY - scrollBase.current.y),
+      });
+    };
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -68,7 +75,7 @@ export function HighlighterApp({
     };
   }, [state.open]);
 
-  // 根据点击位置摆放浮窗，并做视口边界收敛。切换词条会重置位置（拖拽只是临时的）。
+  // 根据点击位置摆放浮窗，并做视口边界收敛。切换词条会重置位置与滚动基准（拖拽只是临时的）。
   useLayoutEffect(() => {
     if (!state.open) return;
     const cardHeight = cardRef.current?.offsetHeight ?? 160;
@@ -79,6 +86,8 @@ export function HighlighterApp({
     let top = state.y + 8;
     if (top + cardHeight > vh - MARGIN) top = Math.max(MARGIN, state.y - cardHeight - 16);
     setPos({ left, top });
+    scrollBase.current = { x: window.scrollX, y: window.scrollY };
+    setScrollOffset({ x: 0, y: 0 });
     const raf = requestAnimationFrame(() => {
       canTransition.current = true;
     });
@@ -86,12 +95,11 @@ export function HighlighterApp({
   }, [state.open, state.x, state.y]);
 
   if (!state.open || !state.keyword) return null;
-  const { keyword, mode, activeTag, loading, domainLoading, error, candidate } = state;
-  const isTranslate = mode === 'translate';
+  const { keyword, activeTag, loading, domainLoading, error, candidate } = state;
   const tags = keyword.tags ?? [];
   const activeExplanation =
     (activeTag && keyword.explanations?.[activeTag]) || keyword.definition;
-  const loadingText = isTranslate ? 'AI 翻译中…' : loading ? 'AI 分析领域中…' : 'AI 解释中…';
+  const loadingText = loading ? 'AI 分析领域中…' : 'AI 解释中…';
 
   const confirmAdd = async () => {
     setSaving(true);
@@ -100,28 +108,28 @@ export function HighlighterApp({
       // 入库成功 → 转为普通已收录视图（带加入时间，去掉确认按钮）。
       tooltip.show(saved, state.x, state.y);
     } catch {
-      tooltip.error(keyword.term, '添加失败，请重试', 'explain', state.x, state.y);
+      tooltip.error(keyword.term, '添加失败，请重试', state.x, state.y);
     } finally {
       setSaving(false);
     }
   };
 
-  // 切换领域/语言：已有结果直接切换，否则按需请求并进入加载态。
+  // 切换领域：已有解释直接切换，否则按需请求并进入加载态。
   const selectTag = (tag: string) => {
     if (tag === activeTag && !error) return;
     if (keyword.explanations?.[tag]) {
       tooltip.setActiveTag(tag);
     } else {
       tooltip.loadDomain(tag);
-      onRequestDomain(keyword.term, tag, false, mode);
+      onRequestDomain(keyword.term, tag, false);
     }
   };
 
-  // 重新生成/重新翻译：强制重算当前领域/语言。
+  // 重新生成：强制重算当前领域的解释。
   const regenerate = () => {
     if (!activeTag) return;
     tooltip.loadDomain(activeTag);
-    onRequestDomain(keyword.term, activeTag, true, mode);
+    onRequestDomain(keyword.term, activeTag, true);
   };
 
   // 拖拽手柄：临时改变浮窗位置（按下时基于当前位置跟随指针移动）。
@@ -142,8 +150,8 @@ export function HighlighterApp({
     window.addEventListener('pointerup', onUp);
   };
 
-  // 底部操作：解释候选态(重新生成/添加) 或 翻译模式(重新翻译)；初次加载中除外。
-  const showFooter = !loading && (candidate || isTranslate);
+  // 候选态展示底部操作（重新生成/添加到词库）；初次分析中除外。
+  const showFooter = candidate && !loading;
 
   return (
     <div
@@ -153,6 +161,11 @@ export function HighlighterApp({
         top: pos?.top ?? 0,
         width: TOOLTIP_WIDTH,
         visibility: pos ? 'visible' : 'hidden',
+        // transform 跟随滚动、即时生效（不列入 transition）；为 0 时不设，避免干扰入场动画。
+        transform:
+          scrollOffset.x || scrollOffset.y
+            ? `translate(${scrollOffset.x}px, ${scrollOffset.y}px)`
+            : undefined,
         transition: dragging || !canTransition.current ? 'none' : 'left 200ms ease, top 200ms ease',
       }}
       className="kh-pop fixed z-2147483647 rounded-xl border border-slate-200 bg-white shadow-2xl ring-1 ring-black/5"
@@ -169,11 +182,7 @@ export function HighlighterApp({
 
       <div className="flex items-start gap-2 border-b border-slate-100 px-4 pt-4 pb-3">
         <div className="min-w-0 flex-1">
-          <div
-            className={`text-base font-semibold text-slate-900 ${isTranslate ? 'line-clamp-2 leading-snug' : 'truncate'}`}
-          >
-            {keyword.term}
-          </div>
+          <div className="truncate text-base font-semibold text-slate-900">{keyword.term}</div>
           {keyword.category && tags.length === 0 && !loading && !error && (
             <span className="mt-1 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-600">
               {keyword.category}
@@ -246,18 +255,16 @@ export function HighlighterApp({
             className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
           >
             <RefreshCw size={13} />
-            {isTranslate ? '重新翻译' : '重新生成'}
+            重新生成
           </button>
-          {!isTranslate && (
-            <button
-              onClick={confirmAdd}
-              disabled={saving || domainLoading}
-              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
-            >
-              <Plus size={14} />
-              {saving ? '添加中…' : '添加到词库'}
-            </button>
-          )}
+          <button
+            onClick={confirmAdd}
+            disabled={saving || domainLoading}
+            className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
+          >
+            <Plus size={14} />
+            {saving ? '添加中…' : '添加到词库'}
+          </button>
         </div>
       )}
     </div>

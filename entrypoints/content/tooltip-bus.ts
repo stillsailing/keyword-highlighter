@@ -1,13 +1,10 @@
 import { BehaviorSubject, type Observable } from 'rxjs';
-import type { PanelMode } from '@/utils/messages';
 import type { Keyword } from '@/utils/types';
 
 export interface TooltipState {
   open: boolean;
-  /** 解释术语 / 翻译文本。 */
-  mode: PanelMode;
   keyword: Keyword | null;
-  /** 当前选中的领域(解释) / 语言(翻译) tag。 */
+  /** 当前选中的领域 tag。 */
   activeTag: string | null;
   /** 视口坐标（来自 getBoundingClientRect），配合 position: fixed 使用。 */
   x: number;
@@ -24,7 +21,6 @@ export interface TooltipState {
 
 const INITIAL: TooltipState = {
   open: false,
-  mode: 'explain',
   keyword: null,
   activeTag: null,
   x: 0,
@@ -39,7 +35,6 @@ const subject = new BehaviorSubject<TooltipState>(INITIAL);
 const cur = () => subject.value;
 const set = (s: TooltipState) => subject.next(s);
 const firstTag = (k: Keyword | null) => k?.tags?.[0] ?? null;
-
 const sameTerm = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 /**
@@ -49,25 +44,21 @@ const sameTerm = (a: string | undefined, b: string) => a?.toLowerCase() === b.to
 export const tooltip = {
   state$: subject.asObservable() as Observable<TooltipState>,
 
-  /** 展示一个已入库词条（解释模式）。 */
+  /** 展示一个已入库词条。 */
   show(keyword: Keyword, x: number, y: number) {
-    set({ open: true, mode: 'explain', keyword, activeTag: firstTag(keyword), x, y, loading: false, domainLoading: false, error: null, candidate: false });
+    set({ open: true, keyword, activeTag: firstTag(keyword), x, y, loading: false, domainLoading: false, error: null, candidate: false });
   },
-  /** 展示 AI 候选词条（解释模式，带确认/重新生成、可切换领域）。 */
+  /** 展示 AI 候选词条（带确认/重新生成、可切换领域）。 */
   candidate(keyword: Keyword, x: number, y: number) {
-    set({ open: true, mode: 'explain', keyword, activeTag: firstTag(keyword), x, y, loading: false, domainLoading: false, error: null, candidate: true });
+    set({ open: true, keyword, activeTag: firstTag(keyword), x, y, loading: false, domainLoading: false, error: null, candidate: true });
   },
-  /** 展示翻译结果（翻译模式，可切换语言/重新翻译，不入库）。 */
-  translate(keyword: Keyword, x: number, y: number) {
-    set({ open: true, mode: 'translate', keyword, activeTag: firstTag(keyword), x, y, loading: false, domainLoading: false, error: null, candidate: false });
-  },
-  /** 初次加载态。 */
-  loading(term: string, mode: PanelMode, x: number, y: number) {
-    set({ open: true, mode, keyword: { term, definition: '' }, activeTag: null, x, y, loading: true, domainLoading: false, error: null, candidate: false });
+  /** 初次「AI 分析领域中」加载态。 */
+  loading(term: string, x: number, y: number) {
+    set({ open: true, keyword: { term, definition: '' }, activeTag: null, x, y, loading: true, domainLoading: false, error: null, candidate: false });
   },
   /** 整体失败。 */
-  error(term: string, message: string, mode: PanelMode, x: number, y: number) {
-    set({ open: true, mode, keyword: { term, definition: '' }, activeTag: null, x, y, loading: false, domainLoading: false, error: message, candidate: false });
+  error(term: string, message: string, x: number, y: number) {
+    set({ open: true, keyword: { term, definition: '' }, activeTag: null, x, y, loading: false, domainLoading: false, error: message, candidate: false });
   },
 
   /** 直接切到已有解释的领域。 */

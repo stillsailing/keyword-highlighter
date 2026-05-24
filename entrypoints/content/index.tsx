@@ -38,14 +38,9 @@ export default defineContentScript({
       return saved;
     };
 
-    // 请求某领域(解释)/语言(翻译)的结果（切换 tag / 重新生成）。
-    const requestDomain = (
-      term: string,
-      domain: string,
-      force: boolean,
-      mode: 'explain' | 'translate',
-    ) => {
-      browser.runtime.sendMessage({ type: 'kh:domain-request', term, domain, force, mode }).catch(() => {});
+    // 请求某领域的解释（切换 tag / 重新生成）。
+    const requestDomain = (term: string, domain: string, force: boolean) => {
+      browser.runtime.sendMessage({ type: 'kh:domain-request', term, domain, force }).catch(() => {});
     };
 
     // 在 Shadow DOM 中挂载 React 浮窗，使 Tailwind 样式与页面完全隔离。
@@ -80,16 +75,15 @@ export default defineContentScript({
     const onMessage = (message: unknown) => {
       const msg = message as ExtMessage;
       switch (msg?.type) {
-        case 'kh:panel-start':
-          tooltip.loading(msg.term, msg.mode, lastPoint.x, lastPoint.y);
+        case 'kh:explain-start':
+          tooltip.loading(msg.term, lastPoint.x, lastPoint.y);
           break;
-        case 'kh:panel-done':
-          // 解释：作为候选，确认后才入库；翻译：直接展示、不入库。
-          if (msg.mode === 'translate') tooltip.translate(msg.keyword, lastPoint.x, lastPoint.y);
-          else tooltip.candidate(msg.keyword, lastPoint.x, lastPoint.y);
+        case 'kh:explain-done':
+          // 仅展示候选，等用户在浮窗中点「添加到词库」才写入。
+          tooltip.candidate(msg.keyword, lastPoint.x, lastPoint.y);
           break;
-        case 'kh:panel-error':
-          tooltip.error(msg.term, msg.message, msg.mode, lastPoint.x, lastPoint.y);
+        case 'kh:explain-error':
+          tooltip.error(msg.term, msg.message, lastPoint.x, lastPoint.y);
           break;
         case 'kh:domain-done':
           tooltip.mergeDomain(msg.term, msg.domain, msg.definition);

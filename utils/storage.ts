@@ -41,12 +41,6 @@ export const aiConfigItem = storage.defineItem<AiConfig>('sync:aiConfig', {
   fallback: DEFAULT_AI_CONFIG,
 });
 
-// 翻译面板中可选的目标语言（随账号同步）。
-export const DEFAULT_TRANSLATE_LANGUAGES = ['中文', 'English', '日本語'];
-export const translateLanguagesItem = storage.defineItem<string[]>('sync:translateLanguages', {
-  fallback: DEFAULT_TRANSLATE_LANGUAGES,
-});
-
 // AI 解释结果缓存（term 小写 -> 解释）。本地存储，避免重复调用接口；不需要跨设备同步。
 export const aiCacheItem = storage.defineItem<Record<string, string>>('local:aiCache', {
   fallback: {},

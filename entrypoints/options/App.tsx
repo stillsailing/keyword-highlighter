@@ -1,11 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import {
-  aiConfigItem,
-  mergeKeywords,
-  settingsItem,
-  translateLanguagesItem,
-  userKeywordsItem,
-} from '@/utils/storage';
+import { aiConfigItem, mergeKeywords, settingsItem, userKeywordsItem } from '@/utils/storage';
 import { downloadTextFile, exportConfig, parseConfig } from '@/utils/config-file';
 import { formatAddedAt } from '@/utils/format';
 import { useStorageItem } from '@/utils/use-storage-item';
@@ -17,16 +11,17 @@ interface Toast {
 }
 
 const emptyDraft: Keyword = { term: '', definition: '', category: '', link: '' };
+const PAGE_SIZE = 10;
 
 export function App() {
   const [settings, setSettings] = useStorageItem(settingsItem);
   const [userKeywords, setUserKeywords] = useStorageItem(userKeywordsItem);
   const [aiConfig, setAiConfig] = useStorageItem(aiConfigItem);
-  const [languages, setLanguages] = useStorageItem(translateLanguagesItem);
 
   const [draft, setDraft] = useState<Keyword>(emptyDraft);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [toast, setToast] = useState<Toast | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -43,9 +38,19 @@ export function App() {
       ({ k }) =>
         k.term.toLowerCase().includes(q) ||
         k.definition.toLowerCase().includes(q) ||
-        (k.category ?? '').toLowerCase().includes(q),
+        (k.category ?? '').toLowerCase().includes(q) ||
+        (k.tags ?? []).some((t) => t.toLowerCase().includes(q)),
     );
   }, [userKeywords, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUser.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageItems = filteredUser.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  const search = (v: string) => {
+    setQuery(v);
+    setPage(1);
+  };
 
   const resetDraft = () => {
     setDraft(emptyDraft);
@@ -119,7 +124,7 @@ export function App() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-8 text-slate-800">
+    <div className="mx-auto max-w-5xl px-6 py-8 text-slate-800">
       <header className="mb-6 flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white">
           K
@@ -260,28 +265,7 @@ export function App() {
         </div>
       </section>
 
-      {/* 翻译目标语言 */}
-      <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-slate-700">AI 翻译</h2>
-        <p className="mb-3 text-xs text-slate-500">
-          划词后右键「用 AI 翻译」：中文默认译为英文、英文译为中文、中英混合译为中文；浮窗内可切换下列语言重新翻译。
-        </p>
-        <Input
-          label="目标语言（逗号分隔，作为浮窗中的可选项）"
-          value={languages.join('，')}
-          placeholder="中文，English，日本語"
-          onChange={(v) =>
-            setLanguages(
-              v
-                .split(/[，,]/)
-                .map((s) => s.trim())
-                .filter(Boolean),
-            )
-          }
-        />
-      </section>
-
-      {/* 用户词条列表 */}
+      {/* 用户词条表格 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-slate-700">
@@ -289,58 +273,99 @@ export function App() {
           </h2>
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索…"
-            className="w-40 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            onChange={(e) => search(e.target.value)}
+            placeholder="搜索关键词 / 解释 / 分类 / 标签…"
+            className="w-64 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
           />
         </div>
 
         {userKeywords.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-400">
+          <p className="py-10 text-center text-sm text-slate-400">
             还没有自定义词条。在上方添加，或导入一个配置文件。
           </p>
+        ) : filteredUser.length === 0 ? (
+          <p className="py-10 text-center text-sm text-slate-400">没有匹配「{query}」的词条。</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {filteredUser.map(({ k, i }) => (
-              <li key={`${k.term}-${i}`} className="flex items-start gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-slate-900">{k.term}</span>
-                    {k.category && (
-                      <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-600">
-                        {k.category}
-                      </span>
-                    )}
-                    {k.tags?.map((t) => (
-                      <span key={t} className="rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">
-                        {t}
-                      </span>
-                    ))}
-                    {k.addedAt && (
-                      <span className="ml-auto shrink-0 text-xs text-slate-400">
-                        加入于 {formatAddedAt(k.addedAt)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-sm text-slate-600">{k.definition}</p>
-                </div>
-                <div className="flex shrink-0 gap-1">
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
+                    <th className="py-2 pr-3 font-medium">关键词</th>
+                    <th className="py-2 pr-3 font-medium">分类 / 领域</th>
+                    <th className="py-2 pr-3 font-medium">解释</th>
+                    <th className="w-20 py-2 pr-3 font-medium">加入时间</th>
+                    <th className="py-2 text-right font-medium whitespace-nowrap">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.map(({ k, i }) => (
+                    <tr key={`${k.term}-${i}`} className="border-b border-slate-100 align-top">
+                      <td className="py-2.5 pr-3 font-medium text-slate-900">{k.term}</td>
+                      <td className="py-2.5 pr-3">
+                        <div className="flex flex-wrap gap-1">
+                          {k.category && (
+                            <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-600">
+                              {k.category}
+                            </span>
+                          )}
+                          {k.tags?.map((t) => (
+                            <span key={t} className="rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600">
+                        <p className="line-clamp-2">{k.definition}</p>
+                      </td>
+                      <td className="w-20 py-2.5 pr-3 text-xs leading-snug text-slate-400">
+                        {formatAddedAt(k.addedAt)}
+                      </td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        <button
+                          onClick={() => editKeyword(i)}
+                          className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          onClick={() => deleteKeyword(i)}
+                          className="rounded px-2 py-1 text-xs font-medium text-red-500 hover:bg-red-50"
+                        >
+                          删除
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="mt-4 flex items-center justify-between text-sm">
+                <span className="text-xs text-slate-500">
+                  共 {filteredUser.length} 条 · 第 {currentPage}/{totalPages} 页
+                </span>
+                <div className="flex gap-1.5">
                   <button
-                    onClick={() => editKeyword(i)}
-                    className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                    onClick={() => setPage(currentPage - 1)}
+                    disabled={currentPage <= 1}
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
                   >
-                    编辑
+                    上一页
                   </button>
                   <button
-                    onClick={() => deleteKeyword(i)}
-                    className="rounded px-2 py-1 text-xs font-medium text-red-500 hover:bg-red-50"
+                    onClick={() => setPage(currentPage + 1)}
+                    disabled={currentPage >= totalPages}
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
                   >
-                    删除
+                    下一页
                   </button>
                 </div>
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          </>
         )}
       </section>
 
