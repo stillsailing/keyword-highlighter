@@ -18,6 +18,8 @@ export interface Keyword {
 export interface Settings {
   /** 是否在页面上启用高亮。 */
   enabled: boolean;
+  /** 页面加载后自动用 AI 扫描可见区域、高亮其中值得解释的术语。 */
+  autoScan: boolean;
 }
 
 /** 导入 / 导出配置文件的格式。 */

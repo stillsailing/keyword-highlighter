@@ -6,12 +6,10 @@ export type ExtMessage =
   | { type: 'kh:explain-done'; keyword: Keyword }
   | { type: 'kh:explain-error'; term: string; message: string }
   | { type: 'kh:domain-done'; term: string; domain: string; definition: string }
-  | { type: 'kh:domain-error'; term: string; domain: string; message: string };
+  | { type: 'kh:domain-error'; term: string; domain: string; message: string }
+  | { type: 'kh:scan-done'; keywords: Keyword[] };
 
-/** content → background：请求某领域的解释（force 时强制绕过缓存重新生成）。 */
-export type ContentMessage = {
-  type: 'kh:domain-request';
-  term: string;
-  domain: string;
-  force?: boolean;
-};
+/** content → background：解释请求 / 页面可见文本的自动扫描请求。 */
+export type ContentMessage =
+  | { type: 'kh:domain-request'; term: string; domain: string; force?: boolean }
+  | { type: 'kh:scan-request'; text: string };

@@ -56,6 +56,17 @@ export function App() {
             onChange={(v) => setSettings({ ...settings, enabled: v })}
           />
         </label>
+
+        <label className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5">
+          <div>
+            <div className="text-sm font-medium">自动扫描</div>
+            <div className="text-xs text-slate-500">加载后用 AI 高亮可见术语</div>
+          </div>
+          <Toggle
+            checked={settings.autoScan}
+            onChange={(v) => setSettings({ ...settings, autoScan: v })}
+          />
+        </label>
       </div>
 
       <div className="mt-4 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">

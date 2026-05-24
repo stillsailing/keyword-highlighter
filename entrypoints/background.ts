@@ -1,6 +1,6 @@
 import { defineBackground, browser } from '#imports';
 import { aiCacheItem, aiConfigItem } from '@/utils/storage';
-import { analyzeDomains, explainTerm } from '@/utils/ai';
+import { analyzeDomains, discoverKeywords, explainTerm } from '@/utils/ai';
 import type { ContentMessage, ExtMessage } from '@/utils/messages';
 import type { AiConfig, Keyword } from '@/utils/types';
 
@@ -31,8 +31,11 @@ export default defineBackground(() => {
   // 切换领域 tag 或重新生成。
   browser.runtime.onMessage.addListener((message, sender) => {
     const msg = message as ContentMessage;
-    if (msg?.type === 'kh:domain-request' && sender.tab?.id != null) {
+    if (sender.tab?.id == null) return;
+    if (msg?.type === 'kh:domain-request') {
       void explainDomain(msg.term, msg.domain, sender.tab.id, !!msg.force);
+    } else if (msg?.type === 'kh:scan-request') {
+      void scan(msg.text, sender.tab.id);
     }
   });
 
@@ -98,10 +101,38 @@ export default defineBackground(() => {
     }
   }
 
+  // 自动扫描：对可见文本提取值得解释的术语；按文本哈希缓存，未配置 Key 则静默跳过。
+  async function scan(text: string, tabId: number) {
+    if (!text.trim()) return;
+    try {
+      const cfg = await aiConfigItem.getValue();
+      if (!cfg.apiKey) return;
+      const key = `disc:${hashText(text)}`;
+      const hit = await getCached(key);
+      let keywords: Keyword[];
+      if (hit) {
+        keywords = JSON.parse(hit) as Keyword[];
+      } else {
+        keywords = await discoverKeywords(text, cfg);
+        await putCached(key, JSON.stringify(keywords));
+      }
+      if (keywords.length) sender(tabId)({ type: 'kh:scan-done', keywords });
+    } catch {
+      /* 自动扫描失败时静默 */
+    }
+  }
+
   function sender(tabId: number) {
     return (m: ExtMessage) => browser.tabs.sendMessage(tabId, m).catch(() => {});
   }
 });
+
+/** djb2 字符串哈希，用作可见文本的缓存键。 */
+function hashText(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
 
 /** 限制缓存条目数，超出时丢弃最早写入的若干条。 */
 function capCache(cache: Record<string, string>): Record<string, string> {

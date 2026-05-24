@@ -1,7 +1,7 @@
 import './style.css';
 import { createRoot, type Root } from 'react-dom/client';
 import { defineContentScript, createShadowRootUi, browser } from '#imports';
-import { EMPTY, fromEvent, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, combineLatest, EMPTY, fromEvent, Observable, Subject } from 'rxjs';
 import { buffer, debounceTime, filter, map, switchMap } from 'rxjs';
 import {
   clearHighlights,
@@ -20,6 +20,38 @@ import type { Keyword } from '@/utils/types';
 import { HighlighterApp } from './HighlighterApp';
 import { tooltip } from './tooltip-bus';
 
+const SCAN_SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'TITLE', 'CODE', 'PRE']);
+
+/** 采集当前视口内可见的文本，用于自动扫描（限制总长度以控制 token）。 */
+function collectVisibleText(maxLen = 4000): string {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const parts: string[] = [];
+  let total = 0;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = (node as Text).parentElement;
+      if (!parent || SCAN_SKIP_TAGS.has(parent.tagName) || parent.isContentEditable) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      const text = node.nodeValue?.trim();
+      return text && text.length >= 2 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  let n: Node | null;
+  while ((n = walker.nextNode()) && total < maxLen) {
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const rect = range.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) continue;
+    if (rect.width === 0 && rect.height === 0) continue;
+    const t = n.nodeValue!.trim().replace(/\s+/g, ' ');
+    parts.push(t);
+    total += t.length + 1;
+  }
+  return parts.join('\n').slice(0, maxLen);
+}
+
 export default defineContentScript({
   matches: ['<all_urls>'],
   cssInjectionMode: 'ui',
@@ -27,6 +59,9 @@ export default defineContentScript({
 
   async main(ctx) {
     injectHighlightStyles();
+
+    // 自动扫描得到的页面级临时词条（不入库）；与用户词库合并后参与高亮。
+    const autoKeywords$ = new BehaviorSubject<Keyword[]>([]);
 
     // 用户在浮窗中确认后才把候选词条写入词库（sync 存储 → 自动同步并触发重扫高亮）。
     // 已存在同名词条时保留其原有加入时间。
@@ -91,9 +126,21 @@ export default defineContentScript({
         case 'kh:domain-error':
           tooltip.domainError(msg.term, msg.domain, msg.message);
           break;
+        case 'kh:scan-done':
+          autoKeywords$.next(msg.keywords);
+          break;
       }
     };
     browser.runtime.onMessage.addListener(onMessage);
+
+    // 自动扫描：启用且开关打开时，对视口可见文本发起一次扫描（每页一次）。
+    let scanned = false;
+    const scanSub = effective$.subscribe(({ settings }) => {
+      if (!settings.enabled || !settings.autoScan || scanned) return;
+      scanned = true;
+      const text = collectVisibleText();
+      if (text) browser.runtime.sendMessage({ type: 'kh:scan-request', text }).catch(() => {});
+    });
 
     // 点击高亮词 → 弹出浮窗。高亮元素仅在启用时存在，故关闭高亮时此处自然无操作。
     const clickSub = fromEvent<MouseEvent>(document, 'click', { capture: true }).subscribe((e) => {
@@ -108,9 +155,14 @@ export default defineContentScript({
       tooltip.show(keyword, rect.left, rect.bottom);
     });
 
-    // effective$ 在加载时及每次设置/词库变化（含跨设备同步）时发出。
+    // 合并「用户词库 + 自动扫描词条」：同名时用户词条覆盖自动词条。
+    const merged$ = combineLatest([effective$, autoKeywords$]).pipe(
+      map(([eff, auto]) => ({ settings: eff.settings, keywords: mergeKeywords(auto, eff.keywords) })),
+    );
+
+    // merged$ 在加载时及每次设置/词库/自动词条变化时发出。
     // switchMap 会在开启新一轮高亮会话前，自动拆掉上一轮（分块调度 + observer），从根上避免竞态。
-    const sessionSub = effective$
+    const sessionSub = merged$
       .pipe(
         switchMap(({ settings, keywords }) => {
           setKeywords(keywords);
@@ -165,7 +217,9 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       clickSub.unsubscribe();
       ctxSub.unsubscribe();
+      scanSub.unsubscribe();
       sessionSub.unsubscribe();
+      autoKeywords$.complete();
       browser.runtime.onMessage.removeListener(onMessage);
     });
   },

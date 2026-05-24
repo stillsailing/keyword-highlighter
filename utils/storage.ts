@@ -20,6 +20,7 @@ export interface StorageLike<T> {
 
 export const DEFAULT_SETTINGS: Settings = {
   enabled: true,
+  autoScan: false,
 };
 
 export const settingsItem = storage.defineItem<Settings>('sync:settings', {

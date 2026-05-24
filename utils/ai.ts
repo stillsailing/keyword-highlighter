@@ -1,4 +1,4 @@
-import type { AiConfig } from './types';
+import type { AiConfig, Keyword } from './types';
 
 interface ChatMessage {
   role: 'system' | 'user';
@@ -65,6 +65,44 @@ function parseDomains(text: string): string[] {
     }
   }
   return ['通用'];
+}
+
+/** 从一段网页文本中挑出值得解释的术语，并给出简短解释（由 AI 判断重要性，跳过过简单的词）。 */
+export async function discoverKeywords(text: string, cfg: AiConfig): Promise<Keyword[]> {
+  const out = await chat(
+    cfg,
+    [
+      {
+        role: 'system',
+        content:
+          '你是阅读助手。从用户提供的网页文本中挑出真正值得解释的专业术语、缩写或概念，' +
+          '跳过常见词、过于简单或宽泛的词。为每个给出简洁中文解释。' +
+          '返回 JSON 数组，元素形如 {"term":"...","definition":"..."}，最多 12 个，按重要性排序。' +
+          'term 必须是文本中原样出现的词或短语。只输出 JSON 数组本身。',
+      },
+      { role: 'user', content: text },
+    ],
+    0.2,
+  );
+  return parseKeywords(out);
+}
+
+function parseKeywords(text: string): Keyword[] {
+  const match = text.match(/\[[\s\S]*\]/);
+  if (!match) return [];
+  try {
+    const arr = JSON.parse(match[0]);
+    if (!Array.isArray(arr)) return [];
+    const out: Keyword[] = [];
+    for (const item of arr) {
+      const term = String(item?.term ?? '').trim();
+      const definition = String(item?.definition ?? '').trim();
+      if (term && definition && term.length <= 50) out.push({ term, definition });
+    }
+    return out.slice(0, 12);
+  } catch {
+    return [];
+  }
 }
 
 /** 解释一个术语；给定 domain 时在该领域语境下解释。 */

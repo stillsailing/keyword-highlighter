@@ -138,12 +138,18 @@ export function App() {
       </header>
 
       {/* 开关 */}
-      <section className="mb-6">
+      <section className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <SettingRow
           title="启用高亮"
           desc="在网页中下划线标注关键词"
           checked={settings.enabled}
           onChange={(v) => setSettings({ ...settings, enabled: v })}
+        />
+        <SettingRow
+          title="自动扫描页面"
+          desc="加载后用 AI 高亮可见区域中值得解释的术语（消耗接口调用）"
+          checked={settings.autoScan}
+          onChange={(v) => setSettings({ ...settings, autoScan: v })}
         />
       </section>
 
