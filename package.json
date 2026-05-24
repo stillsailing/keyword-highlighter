@@ -1,10 +1,11 @@
 {
   "name": "keyword-highlighter",
   "displayName": "Keyword Highlighter",
-  "description": "下划线高亮网页关键字，点击查看术语解释。内置计算机行业默认词库，支持自定义配置并跨浏览器同账号同步。",
+  "description": "下划线高亮网页关键词，点击查看术语解释；支持划词 AI 解释、自动扫描，并跨浏览器同账号同步。",
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "license": "MIT",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=20.12"

@@ -7,7 +7,7 @@ export default defineConfig({
   manifest: {
     name: 'Keyword Highlighter',
     description:
-      '下划线高亮网页关键字，点击查看术语解释。内置计算机行业默认词库，支持自定义配置并跨浏览器同账号同步。',
+      '下划线高亮网页关键词，点击查看术语解释；支持划词 AI 解释、自动扫描，并跨浏览器同账号同步。',
     // `storage` 用于持久化与同步配置；高亮发生在所有页面，故请求全站 host 权限。
     permissions: ['storage', 'contextMenus'],
     host_permissions: ['<all_urls>'],
