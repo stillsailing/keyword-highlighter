@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "settings": {
+    "enabled": true,
+    "useDefaults": true
+  },
+  "keywords": [
+    {
+      "term": "Webhook",
+      "category": "后端",
+      "definition": "一种由事件触发的 HTTP 回调：当某事件发生时，服务端主动向预先配置的 URL 发送请求。"
+    },
+    {
+      "term": "Idempotent",
+      "category": "通用",
+      "definition": "幂等：同一请求执行一次与执行多次对系统状态的影响相同，常用于安全重试。"
+    },
+    {
+      "term": "Tree Shaking",
+      "category": "前端",
+      "definition": "构建期通过静态分析移除未被引用代码（dead code）的优化技术。",
+      "link": "https://developer.mozilla.org/docs/Glossary/Tree_shaking"
+    }
+  ]
+}
